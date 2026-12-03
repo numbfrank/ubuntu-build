@@ -30,7 +30,7 @@ setup_git_lfs() { :; }
 install_or_update_delta() { :; }
 install_or_update_zoxide() { :; }
 install_or_update_starship() { :; }
-install_or_update_docker() { :; }
+install_or_update_docker() { record docker; }
 install_or_update_hashicorp() { :; }
 install_or_update_awscli() { :; }
 install_or_update_github_cli() { :; }
@@ -66,7 +66,7 @@ assert_called vscode
 assert_not_called chrome
 test_arch=amd64
 
-enable_ntp() { :; }
+enable_ntp() { record ntp; }
 set_inotify_limits() { :; }
 set_ulimits() { :; }
 disable_apport() { :; }
@@ -93,6 +93,21 @@ assert_not_called gnome
 assert_not_called font
 assert_not_called browser
 assert_not_called background
+
+calls=""
+RESOLVED_PROFILE=wsl
+DO_USER_TWEAKS=1
+CREATE_DEV_USER=0
+do_dev >/dev/null
+do_env >/dev/null
+assert_called core
+assert_called user_tweaks
+assert_not_called docker
+assert_not_called vscode
+assert_not_called ntp
+assert_not_called dev_user
+DO_USER_TWEAKS=0
+CREATE_DEV_USER=1
 
 calls=""
 INSTALL_GUI=0
@@ -152,6 +167,14 @@ do_all >/dev/null
 sed -i '/^setup_schema=/d' "$SETUP_MARKER"
 do_all >/dev/null
 [[ "$run_count" -eq 3 ]] || { printf 'Legacy marker did not trigger the new setup schema\n' >&2; exit 1; }
+
+RESOLVED_PROFILE=wsl
+INSTALL_PROFILE=wsl
+do_all >/dev/null
+do_all >/dev/null
+[[ "$run_count" -eq 4 && "$docker_refreshes" -eq 1 ]] || {
+  printf 'WSL setup did not record its profile or tried to refresh native Docker CE\n' >&2; exit 1;
+}
 
 printf 'Installer marker checks passed.\n'
 

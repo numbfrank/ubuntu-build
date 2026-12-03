@@ -17,6 +17,7 @@ set -euo pipefail
 #   update       Update all installed tools
 #
 # Options:
+#   --wsl              WSL dev box for Windows VS Code and local Bash
 #   --headless         Server/console install: no GUI apps or desktop settings
 #   --desktop          Install Ubuntu Desktop GUI and desktop apps
 #   --console, --gui   Aliases for --headless and --desktop
@@ -107,6 +108,8 @@ Usage: sudo bash setup-all.sh [all|dev|env|clean|update] [options]
 
 Install profiles:
   (default)         Use desktop profile if GNOME is installed, otherwise headless
+  --wsl             Set up WSL for Windows VS Code and local Bash
+                    Use the invoking user by default and skip native Docker CE
   --desktop, --gui  Install GNOME and desktop applications
   --headless, --console, --no-desktop
                     Skip desktop applications and settings
@@ -175,6 +178,10 @@ parse_args() {
         shift
         ;;
       # Env options
+      --wsl)
+        set_install_profile wsl
+        shift
+        ;;
       --gui|--desktop)
         set_install_profile desktop
         shift
@@ -276,7 +283,7 @@ parse_args() {
 
 resolve_install_profile() {
   case "$INSTALL_PROFILE" in
-    desktop|headless)
+    desktop|headless|wsl)
       RESOLVED_PROFILE="$INSTALL_PROFILE"
       ;;
     auto)
@@ -295,6 +302,11 @@ resolve_install_profile() {
 resolve_target_user() {
   if [[ "$COMMAND" != "all" && "$COMMAND" != "env" ]]; then
     return 0
+  fi
+  if [[ "$RESOLVED_PROFILE" == "wsl" && "$USER_SELECTION" == "default" ]]; then
+    CREATE_DEV_USER=0
+    TARGET_USER="${SUDO_USER:-${USER:-}}"
+    USER_SELECTION="current"
   fi
   if [[ -z "$TARGET_USER" || ( "$USER_SELECTION" != "named" && "$TARGET_USER" == "root" ) ]]; then
     error "No sudo invoking user found. Pass --user NAME or --dev-user."
@@ -335,7 +347,9 @@ show_plan() {
 
   log "Profile: $RESOLVED_PROFILE (requested: $INSTALL_PROFILE)"
   if [[ "$runs_dev" -eq 1 ]]; then
-    if [[ "$COMMAND" == "update" || "$UPDATE_ONLY" -eq 1 ]]; then
+    if [[ "$RESOLVED_PROFILE" == "wsl" ]]; then
+      log "Docker: use Windows Docker Desktop WSL integration if needed"
+    elif [[ "$COMMAND" == "update" || "$UPDATE_ONLY" -eq 1 ]]; then
       log "Docker: update installed engine to latest Docker CE (skip if absent)"
     elif pkg_installed docker.io && ! pkg_installed docker-ce; then
       log "Docker: replace existing docker.io with latest Docker CE"
@@ -371,8 +385,14 @@ show_plan() {
     log "Desktop installation: no"
   fi
 
+  if [[ "$RESOLVED_PROFILE" == "wsl" ]]; then
+    log "Editor: Windows VS Code with the WSL extension"
+  fi
   if [[ "$runs_env" -eq 1 ]]; then
     log "Target user: $TARGET_USER"
+    if [[ "$RESOLVED_PROFILE" == "wsl" && "$DO_USER_TWEAKS" -eq 1 ]]; then
+      log "Bash: add development aliases and shell integrations to ~/.bashrc"
+    fi
     log "Create dev user: $([[ "$CREATE_DEV_USER" -eq 1 ]] && echo yes || echo no)"
     log "UK settings: $([[ "$APPLY_UK_SETTINGS" -eq 1 ]] && echo yes || echo no)"
     log "SSH server: $([[ "$INSTALL_SSH_SERVER" -eq 1 ]] && echo yes || echo no)"
@@ -385,6 +405,10 @@ show_plan() {
 validate_command_options() {
   if [[ "$COMMAND" == "clean" && "$INSTALL_PROFILE" != "auto" ]]; then
     error "Install profile options do not apply to clean"
+    exit 2
+  fi
+  if [[ "$INSTALL_PROFILE" == "wsl" && "$REBOOT_AFTER" -eq 1 ]]; then
+    error "Restart WSL from Windows instead of using --reboot"
     exit 2
   fi
   if [[ "$COMMAND" != "all" && "$REBOOT_AFTER" -eq 1 ]]; then
@@ -541,6 +565,7 @@ install_core_packages() {
     bat \
     fzf \
     htop \
+    net-tools \
     tree \
     unzip \
     vim
@@ -1241,7 +1266,9 @@ do_dev() {
   install_or_update_delta
   install_or_update_zoxide
   install_or_update_starship
-  install_or_update_docker
+  if [[ "$RESOLVED_PROFILE" != "wsl" ]]; then
+    install_or_update_docker
+  fi
   install_or_update_hashicorp
   install_or_update_awscli
   install_or_update_github_cli
@@ -1263,11 +1290,13 @@ do_dev() {
 do_env() {
   log "=== Configuring System Environment ==="
   
-  enable_ntp
-  set_inotify_limits
-  set_ulimits
-  disable_apport
-  cap_journald
+  if [[ "$RESOLVED_PROFILE" != "wsl" ]]; then
+    enable_ntp
+    set_inotify_limits
+    set_ulimits
+    disable_apport
+    cap_journald
+  fi
   ensure_pkg sudo
   if [[ "$APPLY_UK_SETTINGS" -eq 1 ]]; then
     set_uk_locale
@@ -1341,8 +1370,12 @@ do_all() {
        grep -Fxq "uk_settings=$APPLY_UK_SETTINGS" "$SETUP_MARKER" &&
        grep -Fxq "user_tweaks=$DO_USER_TWEAKS" "$SETUP_MARKER" &&
        [[ "$DO_UPDATE" -eq 0 ]]; then
-      log "Full setup already completed for this plan; refreshing Docker CE"
-      install_or_update_docker
+      if [[ "$RESOLVED_PROFILE" == "wsl" ]]; then
+        log "Full setup already completed for this plan"
+      else
+        log "Full setup already completed for this plan; refreshing Docker CE"
+        install_or_update_docker
+      fi
       if [[ "$REBOOT_AFTER" -eq 1 ]]; then
         log "Rebooting as requested"
         reboot
@@ -1375,7 +1408,7 @@ do_all() {
   if [[ "$REBOOT_AFTER" -eq 1 ]]; then
     log "Rebooting to apply all changes"
     reboot
-  else
+  elif [[ "$RESOLVED_PROFILE" != "wsl" ]]; then
     log "Reboot when convenient to apply desktop changes"
   fi
 }
@@ -1397,6 +1430,10 @@ main() {
   fi
   
   check_root
+  if [[ "$RESOLVED_PROFILE" == "wsl" ]] && ! grep -qi microsoft /proc/sys/kernel/osrelease; then
+    error "--wsl must be run inside a WSL distribution"
+    exit 1
+  fi
   export DEBIAN_FRONTEND="${DEBIAN_FRONTEND:-noninteractive}"
   detect_distro
   

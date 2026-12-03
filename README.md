@@ -1,6 +1,6 @@
 # Ubuntu development VM and server setup
 
-`setup-all.sh` configures an Ubuntu or Debian development machine. It supports a GUI VM and a headless server with distinct package choices. It changes system packages and settings; take a backup or snapshot before applying it to an existing machine.
+`setup-all.sh` configures an Ubuntu or Debian development machine. It supports a GUI VM, a headless server, and Ubuntu on WSL. It changes system packages and settings; take a backup or snapshot before applying it to an existing machine.
 
 ## Choose an install
 
@@ -15,6 +15,7 @@ cd ubuntu-build
 | --- | --- | --- |
 | VM with a desktop already installed | `sudo bash setup-all.sh` | Detects GNOME and adds desktop tools and browser policies. |
 | Minimal VM that needs a desktop | `sudo bash setup-all.sh --desktop` | Installs GNOME and desktop tools supported on that architecture. |
+| Ubuntu on WSL | `sudo bash setup-all.sh --wsl` | Installs CLI tools and configures your existing WSL account for Windows VS Code and interactive Bash. |
 | Headless VM or server | `sudo bash setup-all.sh --headless` | Installs CLI development tools without GUI packages or desktop settings. |
 
 Run these commands from this repository's root directory. By default, the script creates and configures `dev` with the initial password `dev` on both desktop and headless machines. A full `all` run does not reboot automatically; reboot when convenient, or add `--reboot`.
@@ -24,6 +25,23 @@ Review the resolved choices without changing the machine:
 ```bash
 bash setup-all.sh --headless --dry-run
 ```
+
+### Ubuntu on WSL
+
+From your regular Ubuntu account, preview the setup with
+`sudo bash setup-all.sh --wsl --dry-run`. Run `sudo bash setup-all.sh --wsl`
+to install the CLI tools and add the shared aliases and shell integrations to
+`~/.bashrc`. Open a new Bash session to pick up the aliases in Windows Terminal
+or the VS Code integrated terminal.
+
+Install [VS Code on Windows and add the WSL extension](https://code.visualstudio.com/docs/remote/wsl).
+From your project directory in Ubuntu, run `code .`. The extension sets up VS
+Code Server on the first connection. The WSL profile skips Linux desktop
+packages, native Docker CE setup, and VM-specific system tuning. If you use
+containers, enable [Docker Desktop WSL integration](https://docs.docker.com/desktop/features/wsl/)
+for your Ubuntu distro.
+
+Use `sudo bash setup-all.sh update --wsl` for later tool updates.
 
 ### Default development account
 
@@ -39,6 +57,7 @@ To configure the account invoking `sudo` instead, use `--current-user`. To targe
 | --- | --- |
 | No profile flag | Auto-detect an installed GNOME desktop; otherwise use the headless profile. |
 | `--desktop` (`--gui`) | Select desktop routing. `all` or `env` installs GNOME; `all` or `dev` installs supported GUI tools. |
+| `--wsl` | Select the WSL profile and default to the invoking account for user setup. |
 | `--headless` (`--console`, `--no-desktop`) | Skip desktop installation, GUI applications, fonts, and desktop settings. |
 | `--current-user` (`--no-dev-user`) | Configure the account invoking `sudo` instead of creating `dev`. |
 | `--user NAME` | Apply user settings to this account. `--user dev` creates `dev` if necessary. |

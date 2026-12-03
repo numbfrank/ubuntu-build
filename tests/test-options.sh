@@ -67,6 +67,16 @@ env_plan="$(bash "$installer" env --dry-run --desktop --dev-user)"
 assert_contains "$env_plan" 'GUI packages: no'
 assert_contains "$env_plan" 'Desktop installation: yes'
 
+wsl_plan="$(SUDO_USER="$(id -un)" bash "$installer" --dry-run --wsl --user "$(id -un)")"
+assert_contains "$wsl_plan" 'Profile: wsl'
+assert_contains "$wsl_plan" 'Windows VS Code with the WSL extension'
+assert_contains "$wsl_plan" 'Docker: use Windows Docker Desktop'
+assert_contains "$wsl_plan" 'Bash: add development aliases'
+assert_contains "$wsl_plan" 'GUI packages: no'
+assert_fails --dry-run --wsl --desktop
+assert_fails --dry-run --wsl --reboot
+assert_fails clean --dry-run --wsl
+
 clean_plan="$(bash "$installer" clean --dry-run --no-shutdown)"
 assert_contains "$clean_plan" 'Shutdown: no'
 
